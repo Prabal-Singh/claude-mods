@@ -1,6 +1,6 @@
 import { test, expect, mock } from 'claude-code/testing'
 
-import { NAMES, autoTitle, clearThreads, findThread, threadOrder, threadsNote, actionLabel, adoptRows, agentSuggestions, agentsByName, claimedName, commandKey, namedPrompt, heldNames, pickName, nextNames, newestId, renameIn, openItemsNote, syncedRow, markActive, pruneFinished, ranCommand, userCommands, costOf, editedPath, elapsed, glyph, treeLines } from './register'
+import { NAMES, autoTitle, clearThreads, findThread, threadOrder, threadsNote, actionLabel, adoptRows, agentSuggestions, agentsByName, claimedName, commandKey, namedPrompt, resentName, heldNames, pickName, nextNames, newestId, renameIn, openItemsNote, syncedRow, markActive, pruneFinished, ranCommand, userCommands, costOf, editedPath, elapsed, glyph, treeLines } from './register'
 import type { AgentRow } from '../types'
 
 const base = (id: string, over: Partial<AgentRow> = {}): AgentRow => ({
@@ -40,6 +40,24 @@ test('names: unnamed calls get the next free character, parallel calls never sha
   ])
   await $.tool.call({ tool: 'Agent', description: 'c', prompt: 'x', name: 'kiki' } as never)
   expect(seen).toEqual(['kiki', 'login-fix', 'vex', 'vax', 'grog'])
+})
+
+test('names: a call sent again as the deck rewrote it keeps its name, so the input no longer changes', async ($, on) => {
+  mock.clock(on, { now: 1000 })
+  const seen: [unknown, unknown][] = []
+  on('tool.call', ($, e) => {
+    const i = e as unknown as Record<string, unknown>
+    seen.push([i.name, i.prompt])
+    return { result: 'ok' }
+  })
+  await $.tool.call({ tool: 'Agent', description: 'a', prompt: 'x' } as never)
+  const line = 'x\n\nYour name in this session is kiki.'
+  await $.tool.call({ tool: 'Agent', description: 'a', prompt: line, name: 'kiki' } as never)
+  await $.tool.call({ tool: 'Agent', description: 'a', prompt: line } as never)
+  await $.tool.call({ tool: 'Agent', description: 'b', prompt: 'y' } as never)
+  expect(seen).toEqual([['kiki', line], ['kiki', line], ['kiki', line], ['vex', 'y\n\nYour name in this session is vex.']])
+  expect(resentName(line)).toBe('kiki')
+  expect(resentName('Your name in this session is kiki. Then more')).toBe('')
 })
 
 test('agents started before the mod loaded are adopted from the list, once', () => {

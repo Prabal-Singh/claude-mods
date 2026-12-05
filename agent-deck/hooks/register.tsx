@@ -183,6 +183,14 @@ export function claimedName(prompt: string, description = ''): string {
   return m ? `${m[1]!.toLowerCase()}${m[2] ?? ''}` : ''
 }
 
+// The name in the line namedPrompt ends a brief with, when the brief ends with it: the call is one the deck already
+// named, sent again (after a permission check asked for the exact rewritten input), not a new call.
+const RESENT_RE = new RegExp(`\\n\\nYour name in this session is (${NAMES.join('|')})(-\\d+)?\\.\\s*$`, 'i')
+export function resentName(prompt: string): string {
+  const m = RESENT_RE.exec(prompt)
+  return m ? `${m[1]!.toLowerCase()}${m[2] ?? ''}` : ''
+}
+
 // The prompt with its "You are X" opening naming the agent's real name, and a line saying it.
 export function namedPrompt(prompt: string, name: string): string {
   const fixed = claimedName(prompt) && claimedName(prompt) !== name ? prompt.replace(NAME_RE, m => m.replace(/You are \S+/i, `You are ${name}`)) : prompt
@@ -951,7 +959,8 @@ export const register: Register = on => {
       const given = typeof input.name === 'string' ? input.name.trim() : ''
       const prompt = typeof input.prompt === 'string' ? input.prompt : ''
       const description = typeof input.description === 'string' ? input.description : ''
-      const wanted = given || claimedName(prompt, description)
+      const resent = resentName(prompt)
+      const wanted = given || resent || claimedName(prompt, description)
       let listed: AgentInfoLike[] = []
       try {
         listed = await $.agent.list()
@@ -961,7 +970,10 @@ export const register: Register = on => {
       let name = wanted
       let holder = ''
       await update($, reserved, list => {
-        const fresh = list.filter(r => at - r.at < RESERVE_MS)
+        let fresh = list.filter(r => at - r.at < RESERVE_MS)
+        // A resent call keeps the name it was given, which only its own reservation holds while no agent has it;
+        // otherwise every resend would get a new name and never match the input the permission check approved.
+        if (name && resent === name && !heldNames(map0, [], listed, names, at).has(name)) fresh = fresh.filter(r => r.name !== name)
         const held = heldNames(map0, fresh, listed, names, at)
         if (name && held.has(name)) holder = fresh.some(r => r.name === name) ? 'just given to another call' : 'running or finished under 10 minutes ago'
         if (!name || held.has(name)) name = pickName(held, names)
